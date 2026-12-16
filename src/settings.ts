@@ -252,7 +252,19 @@ export class AmazeSettingsTab extends PluginSettingTab {
     key: K,
     value: AmazeSettings[K]
   ): Promise<void> {
-    this.plugin.settings[key] = value;
+    if (key === "autocompleteTriggerPhrase" && typeof value === "string") {
+      this.plugin.settings.autocompleteTriggerPhrase =
+        value.trim() || DEFAULT_SETTINGS.autocompleteTriggerPhrase;
+    } else if (key === "format" && typeof value === "string") {
+      this.plugin.settings.format = value.trim() || DEFAULT_SETTINGS.format;
+    } else if (key === "timeFormat" && typeof value === "string") {
+      this.plugin.settings.timeFormat =
+        value.trim() || DEFAULT_SETTINGS.timeFormat;
+    } else if (key === "customTemplateFolder" && typeof value === "string") {
+      this.plugin.settings.customTemplateFolder = value.trim();
+    } else {
+      this.plugin.settings[key] = value;
+    }
     await this.plugin.saveSettings();
     if (requireApiVersion("1.13.0")) {
       this.refreshDomState();
@@ -307,7 +319,7 @@ export class AmazeSettingsTab extends PluginSettingTab {
       new Setting(containerEl)
         .setName("Trigger phrase")
         .setDesc("Character(s) that will cause the autosuggest menu to open")
-        .addMomentFormat((text) =>
+        .addText((text) =>
           text
             .setPlaceholder(DEFAULT_SETTINGS.autocompleteTriggerPhrase)
             .setValue(this.plugin.settings.autocompleteTriggerPhrase || "@")

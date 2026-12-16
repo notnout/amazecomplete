@@ -14,6 +14,8 @@ import { FileSuggestionProvider } from "./providers/file-provider";
 import { TemplateSuggestionProvider } from "./providers/template-provider";
 import { AmazeSuggestion, SuggestionCategory } from "./types";
 
+const MAX_TRIGGER_QUERY_LENGTH = 50;
+
 interface SuggestWithInternal {
   suggestions?: {
     useSelectedItem?(evt: KeyboardEvent): void;
@@ -79,33 +81,15 @@ export default class AmazeSuggest extends EditorSuggest<AmazeSuggestion> {
       ...this.fileProvider.getSuggestions(query),
     ];
 
-    if (combined.length > 0) {
-      return combined.sort((a, b) => {
-        if (b.score !== a.score) {
-          return b.score - a.score;
-        }
-        if (CATEGORY_PRIORITY[b.category] !== CATEGORY_PRIORITY[a.category]) {
-          return CATEGORY_PRIORITY[b.category] - CATEGORY_PRIORITY[a.category];
-        }
-        return a.label.localeCompare(b.label);
-      });
-    }
-
-    if (this.plugin.settings.enableDates && query.trim().length > 0) {
-      const parsed = this.plugin.parseDate(query);
-      return [
-        {
-          category: "date",
-          label: query,
-          subLabel: parsed.moment.isValid() ? parsed.formattedString : "",
-          formattedValue: parsed.formattedString,
-          isTime: false,
-          score: 1,
-        },
-      ];
-    }
-
-    return [];
+    return combined.sort((a, b) => {
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      if (CATEGORY_PRIORITY[b.category] !== CATEGORY_PRIORITY[a.category]) {
+        return CATEGORY_PRIORITY[b.category] - CATEGORY_PRIORITY[a.category];
+      }
+      return a.label.localeCompare(b.label);
+    });
   }
 
   renderSuggestion(suggestion: AmazeSuggestion, el: HTMLElement): void {
@@ -142,8 +126,9 @@ export default class AmazeSuggest extends EditorSuggest<AmazeSuggestion> {
       return;
     }
 
-    const { editor, start, end, file } = this.context;
+    const { editor, start, end, file, query } = this.context;
     const isShiftHeld = Boolean(event.shiftKey);
+    const sourcePath = file?.path ?? "";
 
     switch (suggestion.category) {
       case "date":
@@ -162,6 +147,7 @@ export default class AmazeSuggest extends EditorSuggest<AmazeSuggestion> {
           editor,
           start,
           end,
+          sourcePath,
           isShiftHeld
         );
         break;
@@ -172,8 +158,9 @@ export default class AmazeSuggest extends EditorSuggest<AmazeSuggestion> {
           editor,
           start,
           end,
-          file?.path ?? "",
-          isShiftHeld
+          sourcePath,
+          isShiftHeld,
+          query
         );
         break;
     }
@@ -182,49 +169,58 @@ export default class AmazeSuggest extends EditorSuggest<AmazeSuggestion> {
   onTrigger(
     cursor: EditorPosition,
     editor: Editor,
-    _file: TFile
+    _file: TFile | null
   ): EditorSuggestTriggerInfo | null {
     if (!this.plugin.settings.isAutosuggestEnabled) {
       return null;
     }
 
-    const triggerPhrase = this.plugin.settings.autocompleteTriggerPhrase;
+    const triggerPhrase = this.plugin.settings.autocompleteTriggerPhrase.trim();
     if (!triggerPhrase) {
       return null;
     }
 
-    const startPos = this.context?.start || {
-      line: cursor.line,
-      ch: cursor.ch - triggerPhrase.length,
-    };
+    if (
+      this.context?.start &&
+      this.context.start.line === cursor.line &&
+      cursor.ch >= this.context.start.ch + triggerPhrase.length
+    ) {
+      const textFromStart = editor.getRange(this.context.start, cursor);
+      if (textFromStart.startsWith(triggerPhrase)) {
+        const query = textFromStart.substring(triggerPhrase.length);
+        if (
+          query.length <= MAX_TRIGGER_QUERY_LENGTH &&
+          !/[[\]]/.test(query)
+        ) {
+          return {
+            start: this.context.start,
+            end: cursor,
+            query,
+          };
+        }
+      }
+    }
 
-    if (startPos.ch < 0) {
+    const linePrefix = editor.getLine(cursor.line).slice(0, cursor.ch);
+    const triggerIndex = linePrefix.lastIndexOf(triggerPhrase);
+    if (triggerIndex === -1) {
       return null;
     }
 
-    if (!editor.getRange(startPos, cursor).startsWith(triggerPhrase)) {
-      return null;
-    }
-
-    const precedingChar =
-      startPos.ch > 0
-        ? editor.getRange(
-            {
-              line: startPos.line,
-              ch: startPos.ch - 1,
-            },
-            startPos
-          )
-        : "";
-
+    const precedingChar = triggerIndex > 0 ? linePrefix[triggerIndex - 1] : "";
     if (precedingChar && /[`a-zA-Z0-9]/.test(precedingChar)) {
       return null;
     }
 
+    const query = linePrefix.substring(triggerIndex + triggerPhrase.length);
+    if (query.length > MAX_TRIGGER_QUERY_LENGTH || /[[\]]/.test(query)) {
+      return null;
+    }
+
     return {
-      start: startPos,
+      start: { line: cursor.line, ch: triggerIndex },
       end: cursor,
-      query: editor.getRange(startPos, cursor).substring(triggerPhrase.length),
+      query,
     };
   }
 }

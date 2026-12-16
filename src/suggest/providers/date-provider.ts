@@ -30,7 +30,11 @@ export class DateSuggestionProvider {
       }
     }
 
-    if (trimmedQuery.length > 0 && !seenLabels.has(trimmedQuery.toLowerCase())) {
+    if (
+      trimmedQuery.length > 0 &&
+      trimmedQuery.toLowerCase() !== "time:" &&
+      !seenLabels.has(trimmedQuery.toLowerCase())
+    ) {
       const dynamicSuggestion = this.buildDateSuggestion(
         trimmedQuery,
         lowerQuery,
@@ -72,23 +76,72 @@ export class DateSuggestionProvider {
         .filter((label) => label.toLowerCase().startsWith(lowerQuery));
     }
 
-    const relativeDate =
-      query.match(/^in ([+-]?\d+)/i) || query.match(/^([+-]?\d+)/i);
-    if (relativeDate) {
-      const timeDelta = relativeDate[1];
+    const inRelativeMatch = query.match(/^in\s+(\d+)/i);
+    if (inRelativeMatch) {
+      const amount = inRelativeMatch[1];
+      const plural = amount === "1" ? "" : "s";
       return [
-        `in ${timeDelta} minutes`,
-        `in ${timeDelta} hours`,
-        `in ${timeDelta} days`,
-        `in ${timeDelta} weeks`,
-        `in ${timeDelta} months`,
-        `${timeDelta} days ago`,
-        `${timeDelta} weeks ago`,
-        `${timeDelta} months ago`,
+        `in ${amount} minute${plural}`,
+        `in ${amount} hour${plural}`,
+        `in ${amount} day${plural}`,
+        `in ${amount} week${plural}`,
+        `in ${amount} month${plural}`,
       ].filter((label) => label.toLowerCase().startsWith(lowerQuery));
     }
 
-    return ["Today", "Yesterday", "Tomorrow"].filter((label) =>
+    const signedMatch = query.match(/^([+-])(\d+)$/);
+    if (signedMatch) {
+      const sign = signedMatch[1];
+      const amount = signedMatch[2];
+      const plural = amount === "1" ? "" : "s";
+      if (sign === "+") {
+        return [
+          `in ${amount} day${plural}`,
+          `in ${amount} week${plural}`,
+          `in ${amount} month${plural}`,
+          `in ${amount} hour${plural}`,
+          `in ${amount} minute${plural}`,
+        ];
+      }
+      return [
+        `${amount} day${plural} ago`,
+        `${amount} week${plural} ago`,
+        `${amount} month${plural} ago`,
+        `${amount} hour${plural} ago`,
+        `${amount} minute${plural} ago`,
+      ];
+    }
+
+    const bareNumberMatch = query.match(/^(\d+)$/);
+    if (bareNumberMatch) {
+      const amount = bareNumberMatch[1];
+      const plural = amount === "1" ? "" : "s";
+      return [
+        `in ${amount} day${plural}`,
+        `in ${amount} week${plural}`,
+        `in ${amount} month${plural}`,
+        `${amount} day${plural} ago`,
+        `${amount} week${plural} ago`,
+        `${amount} month${plural} ago`,
+        `in ${amount} hour${plural}`,
+        `in ${amount} minute${plural}`,
+      ];
+    }
+
+    const numberUnitMatch = query.match(/^(\d+)\s+/);
+    if (numberUnitMatch) {
+      const amount = numberUnitMatch[1];
+      const plural = amount === "1" ? "" : "s";
+      return [
+        `${amount} day${plural} ago`,
+        `${amount} week${plural} ago`,
+        `${amount} month${plural} ago`,
+        `${amount} hour${plural} ago`,
+        `${amount} minute${plural} ago`,
+      ].filter((label) => label.toLowerCase().startsWith(lowerQuery));
+    }
+
+    return ["Today", "Tomorrow", "Yesterday"].filter((label) =>
       label.toLowerCase().startsWith(lowerQuery)
     );
   }
@@ -99,14 +152,45 @@ export class DateSuggestionProvider {
     baseScore: number
   ): DateSuggestion | null {
     const isTime = label.toLowerCase().startsWith("time:");
-    const parsed = isTime
-      ? this.plugin.parseTime(label.substring(5) || "now")
-      : this.plugin.parseDate(label);
+    if (isTime) {
+      const timeExpr = label.substring(5).trim();
+      if (!timeExpr) {
+        return null;
+      }
+      const parsed = this.plugin.parseTime(timeExpr);
+      if (!parsed.moment.isValid()) {
+        return null;
+      }
+      return this.createDateSuggestion(
+        label,
+        parsed.formattedString,
+        true,
+        lowerQuery,
+        baseScore
+      );
+    }
 
+    const parsed = this.plugin.parseDate(label);
     if (!parsed.moment.isValid()) {
       return null;
     }
 
+    return this.createDateSuggestion(
+      label,
+      parsed.formattedString,
+      false,
+      lowerQuery,
+      baseScore
+    );
+  }
+
+  private createDateSuggestion(
+    label: string,
+    formattedString: string,
+    isTime: boolean,
+    lowerQuery: string,
+    baseScore: number
+  ): DateSuggestion {
     const lowerLabel = label.toLowerCase();
     let score = baseScore;
     if (lowerQuery.length > 0) {
@@ -120,8 +204,8 @@ export class DateSuggestionProvider {
     return {
       category: "date",
       label,
-      subLabel: parsed.formattedString,
-      formattedValue: parsed.formattedString,
+      subLabel: formattedString,
+      formattedValue: formattedString,
       isTime,
       score,
     };
@@ -136,13 +220,13 @@ export class DateSuggestionProvider {
   ): void {
     const makeIntoLink =
       !suggestion.isTime && this.plugin.settings.autosuggestToggleLink;
+    const alias =
+      includeAlias && suggestion.label !== suggestion.formattedValue
+        ? suggestion.label
+        : undefined;
 
     const output = makeIntoLink
-      ? generateMarkdownLink(
-          this.plugin.app,
-          suggestion.formattedValue,
-          includeAlias ? suggestion.label : undefined
-        )
+      ? generateMarkdownLink(this.plugin.app, suggestion.formattedValue, alias)
       : suggestion.formattedValue;
 
     editor.replaceRange(output, start, end);

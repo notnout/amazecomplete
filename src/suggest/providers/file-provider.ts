@@ -9,6 +9,7 @@ import { FileSuggestion } from "../types";
 import { TemplateSuggestionProvider } from "./template-provider";
 
 const MAX_FILE_SUGGESTIONS = 10;
+const MAX_EMPTY_QUERY_FILES = 5;
 
 export class FileSuggestionProvider {
   private plugin: AmazeCompletePlugin;
@@ -43,7 +44,7 @@ export class FileSuggestionProvider {
       return candidateFiles
         .slice()
         .sort((a, b) => b.stat.mtime - a.stat.mtime)
-        .slice(0, MAX_FILE_SUGGESTIONS)
+        .slice(0, MAX_EMPTY_QUERY_FILES)
         .map((file, idx) => ({
           category: "file",
           label: file.basename,
@@ -130,11 +131,18 @@ export class FileSuggestionProvider {
     start: EditorPosition,
     end: EditorPosition,
     sourcePath: string,
-    includeAlias: boolean
+    includeAlias: boolean,
+    typedQuery = ""
   ): void {
     const { app } = this.plugin;
+    const trimmedQuery = typedQuery.trim();
     const aliasToUse =
-      suggestion.alias || (includeAlias ? suggestion.file.basename : undefined);
+      suggestion.alias ||
+      (includeAlias &&
+      trimmedQuery.length > 0 &&
+      trimmedQuery !== suggestion.file.basename
+        ? trimmedQuery
+        : undefined);
 
     const linkStr = app.fileManager?.generateMarkdownLink
       ? app.fileManager.generateMarkdownLink(

@@ -34,13 +34,13 @@ export function generateMarkdownLink(
   alias?: string
 ): string {
   const vaultWithConfig = app.vault as unknown as VaultWithConfig;
-  const useMarkdownLinks = vaultWithConfig.getConfig?.("useMarkdownLinks") === true;
+  const useMarkdownLinks =
+    vaultWithConfig.getConfig?.("useMarkdownLinks") === true;
   const path = normalizePath(subpath);
 
   if (useMarkdownLinks) {
-    return alias
-      ? `[${alias}](${path.replace(/ /g, "%20")})`
-      : `[${subpath}](${path})`;
+    const encodedPath = path.replace(/ /g, "%20");
+    return alias ? `[${alias}](${encodedPath})` : `[${subpath}](${encodedPath})`;
   }
   return alias ? `[[${path}|${alias}]]` : `[[${path}]]`;
 }
@@ -117,7 +117,7 @@ const ORDINAL_WORDS_JOINED = Object.keys(ORDINAL_WORD_DICTIONARY)
   .sort((a, b) => b.length - a.length)
   .join("|");
 
-export const ORDINAL_NUMBER_PATTERN = `(?:${ORDINAL_WORDS_JOINED}|[0-9]{1,2}(?:st|nd|rd|th)?)`;
+export const ORDINAL_NUMBER_PATTERN = `\\b(?:${ORDINAL_WORDS_JOINED}|[0-9]{1,2}(?:st|nd|rd|th))\\b`;
 
 export function parseOrdinalNumberPattern(match: string): number {
   const num = match.toLowerCase();

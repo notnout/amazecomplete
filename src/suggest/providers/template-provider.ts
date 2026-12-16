@@ -16,6 +16,7 @@ import {
 import { TemplateSuggestion } from "../types";
 
 const MAX_TEMPLATE_SUGGESTIONS = 10;
+const MAX_EMPTY_QUERY_TEMPLATES = 5;
 
 interface TemplaterPluginInstance {
   settings?: {
@@ -70,7 +71,7 @@ export class TemplateSuggestionProvider {
       const templaterFolder =
         appWithPlugins.plugins?.plugins?.["templater-obsidian"]?.settings
           ?.templates_folder;
-      if (templaterFolder && typeof templaterFolder === "string") {
+      if (typeof templaterFolder === "string" && templaterFolder.trim()) {
         return normalizePath(templaterFolder.trim());
       }
       if (mode === "templater") {
@@ -79,10 +80,12 @@ export class TemplateSuggestionProvider {
     }
 
     if (mode === "auto" || mode === "core-templates") {
-      const coreFolder =
-        appWithPlugins.internalPlugins?.plugins?.["templates"]?.instance
-          ?.options?.folder;
-      if (coreFolder && typeof coreFolder === "string") {
+      const coreTemplates =
+        appWithPlugins.internalPlugins?.plugins?.["templates"];
+      const coreFolder = coreTemplates?.enabled
+        ? coreTemplates.instance?.options?.folder
+        : undefined;
+      if (typeof coreFolder === "string" && coreFolder.trim()) {
         return normalizePath(coreFolder.trim());
       }
     }
@@ -117,7 +120,7 @@ export class TemplateSuggestionProvider {
       return templateFiles
         .slice()
         .sort((a, b) => a.basename.localeCompare(b.basename))
-        .slice(0, MAX_TEMPLATE_SUGGESTIONS)
+        .slice(0, MAX_EMPTY_QUERY_TEMPLATES)
         .map((file, idx) => ({
           category: "template",
           label: file.basename,
@@ -162,13 +165,15 @@ export class TemplateSuggestionProvider {
     editor: Editor,
     start: EditorPosition,
     end: EditorPosition,
+    sourcePath: string,
     insertAsLinkOnly: boolean
   ): Promise<void> {
+    const { app, settings } = this.plugin;
+
     if (insertAsLinkOnly) {
-      const linkText = generateMarkdownLink(
-        this.plugin.app,
-        suggestion.file.basename
-      );
+      const linkText = app.fileManager?.generateMarkdownLink
+        ? app.fileManager.generateMarkdownLink(suggestion.file, sourcePath)
+        : generateMarkdownLink(app, suggestion.file.basename);
       editor.replaceRange(linkText, start, end);
       return;
     }
@@ -176,7 +181,6 @@ export class TemplateSuggestionProvider {
     editor.replaceRange("", start, end);
     editor.setCursor(start);
 
-    const { app, settings } = this.plugin;
     const appWithPlugins = this.getAppWithPlugins();
     const mode = settings.templateEngine;
 
@@ -204,7 +208,16 @@ export class TemplateSuggestionProvider {
       }
 
       const rawContent = await app.vault.cachedRead(suggestion.file);
-      editor.replaceRange(rawContent, start);
+      editor.replaceRange(rawContent, start, start);
+      const lines = rawContent.split("\n");
+      const endPos: EditorPosition =
+        lines.length === 1
+          ? { line: start.line, ch: start.ch + lines[0].length }
+          : {
+              line: start.line + lines.length - 1,
+              ch: lines[lines.length - 1].length,
+            };
+      editor.setCursor(endPos);
     } catch (err) {
       console.error("AmazeComplete failed to insert template:", err);
       new Notice(`Failed to insert template "${suggestion.label}".`);

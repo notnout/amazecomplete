@@ -24,6 +24,17 @@ export default class AmazeCompletePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const loadedData = (await this.loadData()) as Partial<AmazeSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData);
+
+    // Guard against empty/corrupted persisted string settings
+    this.settings.autocompleteTriggerPhrase =
+      this.settings.autocompleteTriggerPhrase?.trim() ||
+      DEFAULT_SETTINGS.autocompleteTriggerPhrase;
+    this.settings.format =
+      this.settings.format?.trim() || DEFAULT_SETTINGS.format;
+    this.settings.timeFormat =
+      this.settings.timeFormat?.trim() || DEFAULT_SETTINGS.timeFormat;
+    this.settings.customTemplateFolder =
+      this.settings.customTemplateFolder?.trim() || "";
   }
 
   async saveSettings(): Promise<void> {
